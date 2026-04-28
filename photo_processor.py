@@ -3,201 +3,214 @@ import cv2
 import numpy as np
 import tkinter as tk
 from tkinter import filedialog, ttk, messagebox
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageTk, ImageDraw, ImageFont
 import threading
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import multiprocessing
-from multiprocessing import Manager
+import platform
 
-def read_image_cn(file_path):
-    with open(file_path, 'rb') as f:
-        img_array = np.frombuffer(f.read(), dtype=np.uint8)
-        img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
-    return img
-
-def save_image_cn(img, output_path, quality=85):
-    ext = os.path.splitext(output_path)[1].lower()
-    if ext in ['.jpg', '.jpeg']:
-        encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), quality]
-    elif ext == '.png':
-        encode_param = [int(cv2.IMWRITE_PNG_COMPRESSION), 3]
-    else:
-        encode_param = []
+def find_chinese_font():
+    system = platform.system()
+    font_paths = []
     
-    retval, buffer = cv2.imencode(ext, img, encode_param)
-    if retval:
-        with open(output_path, 'wb') as f:
-            f.write(buffer)
-        return True
-    return False
+    if system == "Windows":
+        font_paths = [
+            "C:/Windows/Fonts/msyh.ttc",
+            "C:/Windows/Fonts/simhei.ttf",
+            "C:/Windows/Fonts/simsun.ttc",
+            "C:/Windows/Fonts/msyhbd.ttc",
+            "C:/Windows/Fonts/yugothm.ttc",
+        ]
+    elif system == "Darwin":
+        font_paths = [
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/STHeiti Light.ttc",
+            "/System/Library/Fonts/华文细黑.ttc",
+        ]
+    elif system == "Linux":
+        font_paths = [
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        ]
+    
+    for font_path in font_paths:
+        if os.path.exists(font_path):
+            return font_path
+    
+    return None
 
-def resize_image(img, target_width, target_height, keep_aspect):
+def read_image_with_chinese_path(file_path):
+    try:
+        with open(file_path, 'rb') as f:
+            img_array = np.frombuffer(f.read(), dtype=np.uint8)
+            img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+            return img
+    except Exception as e:
+        print(f"读取图片失败: {e}")
+        return None
+
+def save_image_with_chinese_path(img, output_path, quality=85):
+    try:
+        ext = os.path.splitext(output_path)[1].lower()
+        if ext in ['.jpg', '.jpeg']:
+            encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), quality]
+        elif ext == '.png':
+            encode_param = [int(cv2.IMWRITE_PNG_COMPRESSION), 3]
+        else:
+            encode_param = []
+        
+        _, img_encoded = cv2.imencode(ext, img, encode_param)
+        with open(output_path, 'wb') as f:
+            f.write(img_encoded.tobytes())
+        return True
+    except Exception as e:
+        print(f"保存图片失败: {e}")
+        return False
+
+def process_single_image(params):
+    file_path, output_folder, scale_width, scale_height, keep_aspect, quality, watermark_type, watermark_text, watermark_position, watermark_opacity, font_size, logo_path, logo_size = params
+    
+    img = read_image_with_chinese_path(file_path)
+    if img is None:
+        return False, f"无法读取图片: {file_path}"
+    
     original_height, original_width = img.shape[:2]
     
     if keep_aspect:
-        ratio = min(target_width / original_width, target_height / original_height)
+        ratio = min(scale_width / original_width, scale_height / original_height)
         new_width = int(original_width * ratio)
         new_height = int(original_height * ratio)
     else:
-        new_width = target_width
-        new_height = target_height
+        new_width = scale_width
+        new_height = scale_height
     
-    resized = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_LANCZOS4)
-    return resized
-
-def add_text_watermark(img_pil, watermark_text, font_size, position, opacity):
-    if not watermark_text:
-        return img_pil
+    resized_img = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_LANCZOS4)
     
-    watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(watermark_layer)
+    if watermark_type != "none":
+        img_rgb = cv2.cvtColor(resized_img, cv2.COLOR_BGR2RGB)
+        img_pil = Image.fromarray(img_rgb)
+        
+        if watermark_type == "text" and watermark_text:
+            watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(watermark_layer)
+            
+            chinese_font = find_chinese_font()
+            try:
+                if chinese_font:
+                    font = ImageFont.truetype(chinese_font, font_size)
+                else:
+                    font = ImageFont.truetype("arial.ttf", font_size)
+            except:
+                font = ImageFont.load_default()
+            
+            text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
+            text_width = text_bbox[2] - text_bbox[0]
+            text_height = text_bbox[3] - text_bbox[1]
+            
+            margin = 20
+            if watermark_position == "top_left":
+                x = margin
+                y = margin
+            elif watermark_position == "top_right":
+                x = img_pil.width - text_width - margin
+                y = margin
+            elif watermark_position == "bottom_left":
+                x = margin
+                y = img_pil.height - text_height - margin
+            elif watermark_position == "bottom_right":
+                x = img_pil.width - text_width - margin
+                y = img_pil.height - text_height - margin
+            
+            opacity = int(watermark_opacity * 2.55)
+            
+            draw.text((x-1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+            draw.text((x+1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+            draw.text((x-1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+            draw.text((x+1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+            draw.text((x, y), watermark_text, font=font, fill=(255, 255, 255, opacity))
+            
+            img_pil = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
+            img_pil = img_pil.convert('RGB')
+        
+        elif watermark_type == "logo" and logo_path and os.path.exists(logo_path):
+            try:
+                logo = Image.open(logo_path).convert('RGBA')
+                
+                logo_size_percent = logo_size / 100.0
+                max_logo_width = int(img_pil.width * logo_size_percent)
+                max_logo_height = int(img_pil.height * logo_size_percent)
+                
+                logo_ratio = logo.width / logo.height
+                if max_logo_width / logo_ratio > max_logo_height:
+                    new_logo_height = max_logo_height
+                    new_logo_width = int(new_logo_height * logo_ratio)
+                else:
+                    new_logo_width = max_logo_width
+                    new_logo_height = int(new_logo_width / logo_ratio)
+                
+                logo = logo.resize((new_logo_width, new_logo_height), Image.Resampling.LANCZOS)
+                
+                margin = 20
+                if watermark_position == "top_left":
+                    x = margin
+                    y = margin
+                elif watermark_position == "top_right":
+                    x = img_pil.width - new_logo_width - margin
+                    y = margin
+                elif watermark_position == "bottom_left":
+                    x = margin
+                    y = img_pil.height - new_logo_height - margin
+                elif watermark_position == "bottom_right":
+                    x = img_pil.width - new_logo_width - margin
+                    y = img_pil.height - new_logo_height - margin
+                
+                watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
+                
+                logo_data = logo.getdata()
+                new_logo_data = []
+                opacity = watermark_opacity / 100.0
+                
+                for item in logo_data:
+                    if len(item) == 4:
+                        r, g, b, a = item
+                        new_a = int(a * opacity)
+                        new_logo_data.append((r, g, b, new_a))
+                    else:
+                        r, g, b = item[:3]
+                        new_a = int(255 * opacity)
+                        new_logo_data.append((r, g, b, new_a))
+                
+                logo.putdata(new_logo_data)
+                
+                if 'A' in logo.getbands():
+                    mask = logo.split()[3]
+                else:
+                    mask = None
+                
+                watermark_layer.paste(logo, (x, y), mask=mask)
+                
+                img_pil = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
+                img_pil = img_pil.convert('RGB')
+            except Exception as e:
+                print(f"处理Logo水印失败: {e}")
+        
+        resized_img = cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
     
-    try:
-        font = ImageFont.truetype("arial.ttf", font_size)
-    except:
-        font = ImageFont.load_default()
-    
-    text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
-    text_width = text_bbox[2] - text_bbox[0]
-    text_height = text_bbox[3] - text_bbox[1]
-    
-    margin = 20
-    if position == "top_left":
-        x = margin
-        y = margin
-    elif position == "top_right":
-        x = img_pil.width - text_width - margin
-        y = margin
-    elif position == "bottom_left":
-        x = margin
-        y = img_pil.height - text_height - margin
-    elif position == "bottom_right":
-        x = img_pil.width - text_width - margin
-        y = img_pil.height - text_height - margin
-    else:
-        x = img_pil.width - text_width - margin
-        y = img_pil.height - text_height - margin
-    
-    opacity_val = int(opacity * 2.55)
-    
-    draw.text((x-1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity_val))
-    draw.text((x+1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity_val))
-    draw.text((x-1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity_val))
-    draw.text((x+1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity_val))
-    draw.text((x, y), watermark_text, font=font, fill=(255, 255, 255, opacity_val))
-    
-    result = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
-    return result.convert('RGB')
-
-def add_logo_watermark(img_pil, logo_path, logo_size_percent, position, opacity):
-    if not logo_path or not os.path.exists(logo_path):
-        return img_pil
-    
-    try:
-        logo = Image.open(logo_path).convert('RGBA')
-    except Exception as e:
-        print(f"无法加载Logo: {e}")
-        return img_pil
-    
-    max_logo_width = int(img_pil.width * logo_size_percent)
-    max_logo_height = int(img_pil.height * logo_size_percent)
-    
-    logo_ratio = logo.width / logo.height
-    if max_logo_width / logo_ratio > max_logo_height:
-        new_logo_height = max_logo_height
-        new_logo_width = int(new_logo_height * logo_ratio)
-    else:
-        new_logo_width = max_logo_width
-        new_logo_height = int(new_logo_width / logo_ratio)
-    
-    logo = logo.resize((new_logo_width, new_logo_height), Image.Resampling.LANCZOS)
-    
-    margin = 20
-    if position == "top_left":
-        x = margin
-        y = margin
-    elif position == "top_right":
-        x = img_pil.width - new_logo_width - margin
-        y = margin
-    elif position == "bottom_left":
-        x = margin
-        y = img_pil.height - new_logo_height - margin
-    elif position == "bottom_right":
-        x = img_pil.width - new_logo_width - margin
-        y = img_pil.height - new_logo_height - margin
-    else:
-        x = img_pil.width - new_logo_width - margin
-        y = img_pil.height - new_logo_height - margin
-    
-    watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
-    
-    logo_data = logo.getdata()
-    new_logo_data = []
-    opacity_val = opacity / 100.0
-    
-    for item in logo_data:
-        if len(item) == 4:
-            r, g, b, a = item
-            new_a = int(a * opacity_val)
-            new_logo_data.append((r, g, b, new_a))
-        else:
-            r, g, b = item[:3]
-            new_a = int(255 * opacity_val)
-            new_logo_data.append((r, g, b, new_a))
-    
-    logo.putdata(new_logo_data)
-    
-    watermark_layer.paste(logo, (x, y), mask=logo.split()[3] if 'A' in logo.getbands() else None)
-    
-    result = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
-    return result.convert('RGB')
-
-def process_single_image(args):
-    (file_path, output_folder, target_width, target_height, keep_aspect,
-     quality, watermark_type, watermark_text, font_size, position,
-     opacity, logo_path, logo_size_percent, input_folder) = args
+    if not os.path.exists(output_folder):
+        os.makedirs(output_folder)
     
     filename = os.path.basename(file_path)
-    
-    img = read_image_cn(file_path)
-    if img is None:
-        return False, f"无法读取图片: {filename}"
-    
-    resized_img = resize_image(img, target_width, target_height, keep_aspect)
-    
-    img_rgb = cv2.cvtColor(resized_img, cv2.COLOR_BGR2RGB)
-    img_pil = Image.fromarray(img_rgb)
-    
-    if watermark_type == "text":
-        img_pil = add_text_watermark(img_pil, watermark_text, font_size, position, opacity)
-    elif watermark_type == "logo":
-        img_pil = add_logo_watermark(img_pil, logo_path, logo_size_percent, position, opacity)
-    
-    if not output_folder:
-        output_folder = os.path.join(input_folder, "output")
-        if not os.path.exists(output_folder):
-            try:
-                os.makedirs(output_folder)
-            except:
-                pass
-    
     name, ext = os.path.splitext(filename)
     output_filename = f"{name}_processed.jpg"
     output_path = os.path.join(output_folder, output_filename)
     
-    try:
-        if img_pil.mode == 'RGBA':
-            img_pil = img_pil.convert('RGB')
-        
-        result_bgr = cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
-        success = save_image_cn(result_bgr, output_path, quality)
-        
-        if success:
-            return True, f"处理成功: {filename}"
-        else:
-            return False, f"保存失败: {filename}"
-    except Exception as e:
-        return False, f"处理失败: {filename}, 错误: {str(e)}"
+    success = save_image_with_chinese_path(resized_img, output_path, quality)
+    
+    if success:
+        return True, f"处理成功: {filename}"
+    else:
+        return False, f"保存失败: {filename}"
 
 class PhotoProcessor:
     def __init__(self, root):
@@ -320,6 +333,14 @@ class PhotoProcessor:
         
         self.opacity_scale.configure(command=self.update_opacity_label)
         
+        performance_frame = ttk.LabelFrame(main_frame, text="性能设置", padding="10")
+        performance_frame.pack(fill=tk.X, pady=5)
+        
+        self.num_workers = tk.IntVar(value=multiprocessing.cpu_count())
+        ttk.Label(performance_frame, text="并行进程数:").grid(row=0, column=0, sticky=tk.W, pady=2)
+        ttk.Spinbox(performance_frame, from_=1, to=multiprocessing.cpu_count(), textvariable=self.num_workers, width=5).grid(row=0, column=1, padx=5, pady=2)
+        ttk.Label(performance_frame, text=f"(系统CPU核心数: {multiprocessing.cpu_count()})").grid(row=0, column=2, sticky=tk.W, padx=5, pady=2)
+        
         progress_frame = ttk.LabelFrame(main_frame, text="处理进度", padding="10")
         progress_frame.pack(fill=tk.X, pady=5)
         
@@ -430,42 +451,47 @@ class PhotoProcessor:
         self.progress_var.set(0)
         self.status_label.config(text="开始处理...")
         
-        processing_thread = threading.Thread(target=self.process_images_multiprocess)
-        processing_thread.daemon = True
-        processing_thread.start()
-    
-    def process_images_multiprocess(self):
-        tasks = []
+        output_folder = self.output_folder.get()
+        if not output_folder:
+            input_folder = self.input_folder.get()
+            output_folder = os.path.join(input_folder, "output")
+        
+        processing_params = []
         for file_path in self.image_files:
-            task_args = (
+            params = (
                 file_path,
-                self.output_folder.get(),
+                output_folder,
                 self.scale_width.get(),
                 self.scale_height.get(),
                 self.keep_aspect.get(),
                 self.quality.get(),
                 self.watermark_type.get(),
                 self.watermark_text.get(),
-                self.font_size.get(),
                 self.watermark_position.get(),
                 self.watermark_opacity.get(),
+                self.font_size.get(),
                 self.logo_path.get(),
-                self.logo_size.get() / 100.0,
-                self.input_folder.get()
+                self.logo_size.get()
             )
-            tasks.append(task_args)
+            processing_params.append(params)
         
-        num_workers = min(multiprocessing.cpu_count(), 4)
+        processing_thread = threading.Thread(
+            target=self.process_images_parallel,
+            args=(processing_params,)
+        )
+        processing_thread.daemon = True
+        processing_thread.start()
+    
+    def process_images_parallel(self, processing_params):
+        num_workers = min(self.num_workers.get(), len(processing_params))
         
         try:
             with ProcessPoolExecutor(max_workers=num_workers) as executor:
                 self.executor = executor
-                self.futures = {executor.submit(process_single_image, task): task for task in tasks}
+                self.futures = {executor.submit(process_single_image, params): params for params in processing_params}
                 
                 for future in as_completed(self.futures):
                     if not self.is_processing:
-                        for f in self.futures:
-                            f.cancel()
                         break
                     
                     try:
@@ -473,34 +499,31 @@ class PhotoProcessor:
                         self.processed_count += 1
                         
                         progress = (self.processed_count / self.total_count) * 100
-                        task = self.futures[future]
-                        filename = os.path.basename(task[0])
+                        self.root.after(0, lambda p=progress: self.progress_var.set(p))
                         
-                        self.root.after(0, lambda p=progress, f=filename: self.update_progress(p, f))
+                        filename = os.path.basename(self.futures[future][0])
+                        self.root.after(0, lambda f=filename: self.status_label.config(text=f"已处理: {f}"))
+                        
                         print(message)
                     except Exception as e:
-                        print(f"处理出错: {e}")
                         self.processed_count += 1
-                        progress = (self.processed_count / self.total_count) * 100
-                        self.root.after(0, lambda p=progress: self.update_progress(p, "出错"))
-            
-            self.root.after(0, self.processing_complete)
+                        print(f"处理任务失败: {e}")
         except Exception as e:
-            print(f"多进程处理出错: {e}")
-            self.root.after(0, self.processing_complete)
-    
-    def update_progress(self, progress, filename):
-        self.progress_var.set(progress)
-        self.status_label.config(text=f"正在处理: {filename} ({self.processed_count}/{self.total_count})")
+            print(f"并行处理出错: {e}")
+        
+        self.root.after(0, self.processing_complete)
     
     def processing_complete(self):
         self.is_processing = False
+        self.executor = None
+        self.futures = []
+        
         self.start_button.config(state=tk.NORMAL)
         self.stop_button.config(state=tk.DISABLED)
         
         if self.processed_count == self.total_count:
             self.status_label.config(text=f"处理完成！共处理 {self.processed_count} 张图片")
-            messagebox.showinfo("完成", f"处理完成！\n共处理 {self.processed_count} 张图片\n（使用多进程加速）")
+            messagebox.showinfo("完成", f"处理完成！\n共处理 {self.processed_count} 张图片")
         else:
             self.status_label.config(text=f"处理已停止。已处理 {self.processed_count}/{self.total_count} 张图片")
             messagebox.showinfo("已停止", f"处理已停止。\n已处理 {self.processed_count}/{self.total_count} 张图片")
@@ -511,8 +534,7 @@ class PhotoProcessor:
         self.stop_button.config(state=tk.DISABLED)
         
         if self.executor:
-            for future in self.futures:
-                future.cancel()
+            self.executor.shutdown(wait=False, cancel_futures=True)
 
 def main():
     multiprocessing.freeze_support()
