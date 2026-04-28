@@ -68,149 +68,145 @@ def save_image_with_chinese_path(img, output_path, quality=85):
         print(f"保存图片失败: {e}")
         return False
 
+def get_position_coords(position, img_width, img_height, item_width, item_height, margin=20):
+    position_map = {
+        "top_left": (margin, margin),
+        "top_right": (img_width - item_width - margin, margin),
+        "bottom_left": (margin, img_height - item_height - margin),
+        "bottom_right": (img_width - item_width - margin, img_height - item_height - margin),
+        "左上角": (margin, margin),
+        "右上角": (img_width - item_width - margin, margin),
+        "左下角": (margin, img_height - item_height - margin),
+        "右下角": (img_width - item_width - margin, img_height - item_height - margin),
+    }
+    return position_map.get(position, (img_width - item_width - margin, img_height - item_height - margin))
+
 def process_single_image(params):
-    file_path, output_folder, scale_width, scale_height, keep_aspect, quality, watermark_type, watermark_text, watermark_position, watermark_opacity, font_size, logo_path, logo_size = params
-    
-    img = read_image_with_chinese_path(file_path)
-    if img is None:
-        return False, f"无法读取图片: {file_path}"
-    
-    original_height, original_width = img.shape[:2]
-    
-    if keep_aspect:
-        ratio = min(scale_width / original_width, scale_height / original_height)
-        new_width = int(original_width * ratio)
-        new_height = int(original_height * ratio)
-    else:
-        new_width = scale_width
-        new_height = scale_height
-    
-    resized_img = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_LANCZOS4)
-    
-    if watermark_type != "none":
-        img_rgb = cv2.cvtColor(resized_img, cv2.COLOR_BGR2RGB)
-        img_pil = Image.fromarray(img_rgb)
+    try:
+        file_path, output_folder, scale_width, scale_height, keep_aspect, quality, watermark_type, watermark_text, watermark_position, watermark_opacity, font_size, logo_path, logo_size = params
         
-        if watermark_type == "text" and watermark_text:
-            watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
-            draw = ImageDraw.Draw(watermark_layer)
-            
-            chinese_font = find_chinese_font()
-            try:
-                if chinese_font:
-                    font = ImageFont.truetype(chinese_font, font_size)
-                else:
-                    font = ImageFont.truetype("arial.ttf", font_size)
-            except:
-                font = ImageFont.load_default()
-            
-            text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
-            text_width = text_bbox[2] - text_bbox[0]
-            text_height = text_bbox[3] - text_bbox[1]
-            
-            margin = 20
-            if watermark_position == "top_left":
-                x = margin
-                y = margin
-            elif watermark_position == "top_right":
-                x = img_pil.width - text_width - margin
-                y = margin
-            elif watermark_position == "bottom_left":
-                x = margin
-                y = img_pil.height - text_height - margin
-            elif watermark_position == "bottom_right":
-                x = img_pil.width - text_width - margin
-                y = img_pil.height - text_height - margin
-            
-            opacity = int(watermark_opacity * 2.55)
-            
-            draw.text((x-1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
-            draw.text((x+1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
-            draw.text((x-1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
-            draw.text((x+1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
-            draw.text((x, y), watermark_text, font=font, fill=(255, 255, 255, opacity))
-            
-            img_pil = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
-            img_pil = img_pil.convert('RGB')
+        img = read_image_with_chinese_path(file_path)
+        if img is None:
+            return False, f"无法读取图片: {file_path}"
         
-        elif watermark_type == "logo" and logo_path and os.path.exists(logo_path):
-            try:
-                logo = Image.open(logo_path).convert('RGBA')
-                
-                logo_size_percent = logo_size / 100.0
-                max_logo_width = int(img_pil.width * logo_size_percent)
-                max_logo_height = int(img_pil.height * logo_size_percent)
-                
-                logo_ratio = logo.width / logo.height
-                if max_logo_width / logo_ratio > max_logo_height:
-                    new_logo_height = max_logo_height
-                    new_logo_width = int(new_logo_height * logo_ratio)
-                else:
-                    new_logo_width = max_logo_width
-                    new_logo_height = int(new_logo_width / logo_ratio)
-                
-                logo = logo.resize((new_logo_width, new_logo_height), Image.Resampling.LANCZOS)
-                
-                margin = 20
-                if watermark_position == "top_left":
-                    x = margin
-                    y = margin
-                elif watermark_position == "top_right":
-                    x = img_pil.width - new_logo_width - margin
-                    y = margin
-                elif watermark_position == "bottom_left":
-                    x = margin
-                    y = img_pil.height - new_logo_height - margin
-                elif watermark_position == "bottom_right":
-                    x = img_pil.width - new_logo_width - margin
-                    y = img_pil.height - new_logo_height - margin
-                
+        original_height, original_width = img.shape[:2]
+        
+        if keep_aspect:
+            ratio = min(scale_width / original_width, scale_height / original_height)
+            new_width = int(original_width * ratio)
+            new_height = int(original_height * ratio)
+        else:
+            new_width = scale_width
+            new_height = scale_height
+        
+        resized_img = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_LANCZOS4)
+        
+        if watermark_type != "none":
+            img_rgb = cv2.cvtColor(resized_img, cv2.COLOR_BGR2RGB)
+            img_pil = Image.fromarray(img_rgb)
+            
+            if watermark_type == "text" and watermark_text:
                 watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
+                draw = ImageDraw.Draw(watermark_layer)
                 
-                logo_data = logo.getdata()
-                new_logo_data = []
-                opacity = watermark_opacity / 100.0
-                
-                for item in logo_data:
-                    if len(item) == 4:
-                        r, g, b, a = item
-                        new_a = int(a * opacity)
-                        new_logo_data.append((r, g, b, new_a))
+                chinese_font = find_chinese_font()
+                try:
+                    if chinese_font:
+                        font = ImageFont.truetype(chinese_font, font_size)
                     else:
-                        r, g, b = item[:3]
-                        new_a = int(255 * opacity)
-                        new_logo_data.append((r, g, b, new_a))
+                        font = ImageFont.truetype("arial.ttf", font_size)
+                except:
+                    font = ImageFont.load_default()
                 
-                logo.putdata(new_logo_data)
+                text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
+                text_width = text_bbox[2] - text_bbox[0]
+                text_height = text_bbox[3] - text_bbox[1]
                 
-                if 'A' in logo.getbands():
-                    mask = logo.split()[3]
-                else:
-                    mask = None
+                x, y = get_position_coords(watermark_position, img_pil.width, img_pil.height, text_width, text_height)
                 
-                watermark_layer.paste(logo, (x, y), mask=mask)
+                opacity = int(watermark_opacity * 2.55)
+                
+                draw.text((x-1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+                draw.text((x+1, y-1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+                draw.text((x-1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+                draw.text((x+1, y+1), watermark_text, font=font, fill=(0, 0, 0, opacity))
+                draw.text((x, y), watermark_text, font=font, fill=(255, 255, 255, opacity))
                 
                 img_pil = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
                 img_pil = img_pil.convert('RGB')
-            except Exception as e:
-                print(f"处理Logo水印失败: {e}")
+            
+            elif watermark_type == "logo" and logo_path and os.path.exists(logo_path):
+                try:
+                    logo = Image.open(logo_path).convert('RGBA')
+                    
+                    logo_size_percent = logo_size / 100.0
+                    max_logo_width = int(img_pil.width * logo_size_percent)
+                    max_logo_height = int(img_pil.height * logo_size_percent)
+                    
+                    logo_ratio = logo.width / logo.height
+                    if max_logo_width / logo_ratio > max_logo_height:
+                        new_logo_height = max_logo_height
+                        new_logo_width = int(new_logo_height * logo_ratio)
+                    else:
+                        new_logo_width = max_logo_width
+                        new_logo_height = int(new_logo_width / logo_ratio)
+                    
+                    logo = logo.resize((new_logo_width, new_logo_height), Image.Resampling.LANCZOS)
+                    
+                    x, y = get_position_coords(watermark_position, img_pil.width, img_pil.height, new_logo_width, new_logo_height)
+                    
+                    watermark_layer = Image.new('RGBA', img_pil.size, (0, 0, 0, 0))
+                    
+                    logo_data = logo.getdata()
+                    new_logo_data = []
+                    opacity = watermark_opacity / 100.0
+                    
+                    for item in logo_data:
+                        if len(item) == 4:
+                            r, g, b, a = item
+                            new_a = int(a * opacity)
+                            new_logo_data.append((r, g, b, new_a))
+                        else:
+                            r, g, b = item[:3]
+                            new_a = int(255 * opacity)
+                            new_logo_data.append((r, g, b, new_a))
+                    
+                    logo.putdata(new_logo_data)
+                    
+                    if 'A' in logo.getbands():
+                        mask = logo.split()[3]
+                    else:
+                        mask = None
+                    
+                    watermark_layer.paste(logo, (x, y), mask=mask)
+                    
+                    img_pil = Image.alpha_composite(img_pil.convert('RGBA'), watermark_layer)
+                    img_pil = img_pil.convert('RGB')
+                except Exception as e:
+                    print(f"处理Logo水印失败: {e}")
+            
+            resized_img = cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
         
-        resized_img = cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
+        if not os.path.exists(output_folder):
+            os.makedirs(output_folder)
+        
+        filename = os.path.basename(file_path)
+        name, ext = os.path.splitext(filename)
+        output_filename = f"{name}_processed.jpg"
+        output_path = os.path.join(output_folder, output_filename)
+        
+        success = save_image_with_chinese_path(resized_img, output_path, quality)
+        
+        if success:
+            return True, f"处理成功: {filename}"
+        else:
+            return False, f"保存失败: {filename}"
     
-    if not os.path.exists(output_folder):
-        os.makedirs(output_folder)
-    
-    filename = os.path.basename(file_path)
-    name, ext = os.path.splitext(filename)
-    output_filename = f"{name}_processed.jpg"
-    output_path = os.path.join(output_folder, output_filename)
-    
-    success = save_image_with_chinese_path(resized_img, output_path, quality)
-    
-    if success:
-        return True, f"处理成功: {filename}"
-    else:
-        return False, f"保存失败: {filename}"
+    except Exception as e:
+        import traceback
+        error_msg = f"处理图片时发生异常: {str(e)}\n{traceback.format_exc()}"
+        print(error_msg)
+        return False, error_msg
 
 class PhotoProcessor:
     def __init__(self, root):
@@ -227,13 +223,15 @@ class PhotoProcessor:
         self.quality = tk.IntVar(value=85)
         self.watermark_type = tk.StringVar(value="none")
         self.watermark_text = tk.StringVar(value="我的水印")
-        self.watermark_position = tk.StringVar(value="bottom_right")
+        self.watermark_position = tk.StringVar(value="右下角")
         self.watermark_opacity = tk.IntVar(value=50)
         self.font_size = tk.IntVar(value=36)
         self.logo_path = tk.StringVar()
         self.logo_size = tk.IntVar(value=100)
         self.image_files = []
         self.processed_count = 0
+        self.success_count = 0
+        self.failed_count = 0
         self.total_count = 0
         self.is_processing = False
         self.executor = None
@@ -321,7 +319,6 @@ class PhotoProcessor:
         position_combo = ttk.Combobox(common_watermark_frame, textvariable=self.watermark_position, values=["左上角", "右上角", "左下角", "右下角"], width=10, state="readonly")
         position_combo.grid(row=0, column=1, padx=5, pady=2)
         position_combo.current(3)
-        position_combo.bind("<<ComboboxSelected>>", self.map_position_value)
         self.position_combo = position_combo
         
         ttk.Label(common_watermark_frame, text="透明度:").grid(row=0, column=2, sticky=tk.W, padx=(20, 0), pady=2)
@@ -411,17 +408,6 @@ class PhotoProcessor:
             self.logo_watermark_frame.grid()
             self.common_watermark_frame.grid()
     
-    def map_position_value(self, event=None):
-        position_map = {
-            "左上角": "top_left",
-            "右上角": "top_right",
-            "左下角": "bottom_left",
-            "右下角": "bottom_right"
-        }
-        display_value = self.position_combo.get()
-        if display_value in position_map:
-            self.watermark_position.set(position_map[display_value])
-    
     def update_quality_label(self, value=None):
         self.quality_label.config(text=f"{int(self.quality.get())}%")
     
@@ -447,6 +433,8 @@ class PhotoProcessor:
         self.is_processing = True
         
         self.processed_count = 0
+        self.success_count = 0
+        self.failed_count = 0
         self.total_count = len(self.image_files)
         self.progress_var.set(0)
         self.status_label.config(text="开始处理...")
@@ -498,15 +486,22 @@ class PhotoProcessor:
                         success, message = future.result()
                         self.processed_count += 1
                         
+                        if success:
+                            self.success_count += 1
+                        else:
+                            self.failed_count += 1
+                        
                         progress = (self.processed_count / self.total_count) * 100
                         self.root.after(0, lambda p=progress: self.progress_var.set(p))
                         
                         filename = os.path.basename(self.futures[future][0])
-                        self.root.after(0, lambda f=filename: self.status_label.config(text=f"已处理: {f}"))
+                        status_text = f"已处理: {filename} ({'成功' if success else '失败'})"
+                        self.root.after(0, lambda t=status_text: self.status_label.config(text=t))
                         
                         print(message)
                     except Exception as e:
                         self.processed_count += 1
+                        self.failed_count += 1
                         print(f"处理任务失败: {e}")
         except Exception as e:
             print(f"并行处理出错: {e}")
@@ -521,12 +516,22 @@ class PhotoProcessor:
         self.start_button.config(state=tk.NORMAL)
         self.stop_button.config(state=tk.DISABLED)
         
-        if self.processed_count == self.total_count:
-            self.status_label.config(text=f"处理完成！共处理 {self.processed_count} 张图片")
-            messagebox.showinfo("完成", f"处理完成！\n共处理 {self.processed_count} 张图片")
+        if self.failed_count == 0:
+            if self.processed_count == self.total_count:
+                self.status_label.config(text=f"处理完成！全部成功，共 {self.success_count} 张图片")
+                messagebox.showinfo("完成", f"处理完成！\n全部成功，共 {self.success_count} 张图片")
+            else:
+                self.status_label.config(text=f"处理已停止。已处理 {self.processed_count}/{self.total_count} 张图片")
+                messagebox.showinfo("已停止", f"处理已停止。\n已处理 {self.processed_count}/{self.total_count} 张图片")
         else:
-            self.status_label.config(text=f"处理已停止。已处理 {self.processed_count}/{self.total_count} 张图片")
-            messagebox.showinfo("已停止", f"处理已停止。\n已处理 {self.processed_count}/{self.total_count} 张图片")
+            if self.processed_count == self.total_count:
+                self.status_label.config(text=f"处理完成！成功 {self.success_count} 张，失败 {self.failed_count} 张")
+                messagebox.showwarning("完成（有失败）", 
+                    f"处理完成！\n\n成功: {self.success_count} 张\n失败: {self.failed_count} 张\n\n请查看控制台输出了解详细错误信息。")
+            else:
+                self.status_label.config(text=f"处理已停止。成功 {self.success_count} 张，失败 {self.failed_count} 张")
+                messagebox.showinfo("已停止", 
+                    f"处理已停止。\n\n成功: {self.success_count} 张\n失败: {self.failed_count} 张")
     
     def stop_processing(self):
         self.is_processing = False
